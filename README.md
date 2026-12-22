@@ -1,51 +1,40 @@
 # Learning backpropagation, one neuron at a time
 
-A exercise inspired by Karpathy's *micrograd* lesson. I started with a Colab notebook to build intuition for gradients and backpropagation. This version puts that example in a runnable Python file, with the derivatives still worked out by hand.
-
-The goal is to understand what a gradient means and how the chain rule carries it backward through a computation.
+A learning exercise inspired by Andrej Karpathy's *micrograd* lesson. I started in Colab to build intuition for gradients and the chain rule. This script keeps the calculations and comments, with backpropagation worked out by hand.
 
 ## Run it
 
-Use Python 3:
+With Python 3, no dependencies are needed to print the values and gradients:
 
 ```bash
 python3 backprop.py
 ```
 
-The script prints each value's data and gradient. The calculation itself uses only Python's standard library.
-
-To also save a diagram as `neuron_graph.svg`:
+To also save `neuron_graph.svg`, install the Graphviz system application (`dot`) and run:
 
 ```bash
 python3 -m pip install -r requirements.txt
 python3 backprop.py --graph
 ```
 
-The graph option also requires the Graphviz system application (`dot`) installed and available on your PATH. For example, on Ubuntu/Debian, install it with `sudo apt install graphviz`; on macOS with Homebrew, use `brew install graphviz`.
+## The neuron
 
-## What the neuron computes
-
-There are two inputs, two weights, and a bias:
+Two inputs are multiplied by their weights, summed with a bias, and passed through `tanh`. The activation adds a nonlinear curve, with outputs between -1 and 1.
 
 ```text
-x1 =  2.0       w1 = -3.0
-x2 =  0.0       w2 =  1.0
-b  =  6.8
+x1 = 2.0,  w1 = -3.0
+x2 = 0.0,  w2 =  1.0
+b  = 6.8
 
-n = x1*w1 + x2*w2 + b
-  = -6 + 0 + 6.8
-  = 0.8
-
+n = x1*w1 + x2*w2 + b = 0.8
 o = tanh(n) ≈ 0.664037
 ```
 
-Each input is multiplied by its connection's weight. The weighted inputs and bias are added, then passed through `tanh`. This activation introduces a nonlinear curve, with outputs between -1 and 1.
-
-`Value` wraps a number and keeps track of the inputs (`_prev`) and operation (`_op`) that created it. That lets us draw a **computation graph**: the steps connecting the inputs to the output. Its `grad` field starts at zero; we fill it in during the backward pass. Addition and multiplication currently expect another `Value`.
+`Value` stores a number, the inputs and operation that produced it, and a gradient initialized to zero. Those connections form the computation graph below.
 
 ## Final computation graph
 
-This diagram shows the example after the manual backward pass. Each box contains a value's data and its gradient (`do/dv`), rounded to four decimal places. Arrows follow the forward calculation; gradients are calculated in the reverse direction.
+Each box shows the value and its gradient after backpropagation, rounded to four decimal places. Arrows follow the forward calculation; gradients are calculated backward.
 
 ```mermaid
 flowchart LR
@@ -68,68 +57,34 @@ flowchart LR
     activation --> o["o<br/>data 0.6640<br/>grad 1.0000"]
 ```
 
-## Working backward with the chain rule
+## How the backward pass works
 
-For any node `v`, `v.grad` means `do/dv`: how sensitive the final output is to a small change in that node's value.
-
-Start at the output:
-
-```text
-do/do = 1
-```
-
-For the activation, the derivative of `tanh(n)` is `1 - tanh(n)^2`:
-
-```text
-do/dn = 1 - o^2 ≈ 0.559055
-```
-
-At each earlier step, multiply the gradient arriving from the output by the operation's local derivative:
+For a node `v`, `v.grad` is `do/dv`: how sensitive the final output is to a small change in that value. Start with `o.grad = 1`, then apply the chain rule:
 
 ```text
 do/dv = do/du * du/dv
+      = incoming gradient * local derivative
 ```
 
-For **addition**, each input's local derivative is 1. So the gradient at `n` passes unchanged to the bias and the weighted sum, then to both products.
+The three operations in this example give us all the rules we need:
 
-For **multiplication**, the local derivative with respect to one input is the other input. For example:
+- **tanh:** its local derivative is `1 - tanh(n)^2`, so `n.grad = 1 - o.data**2 ≈ 0.559055`.
+- **Addition:** each input's local derivative is 1, so the incoming gradient passes unchanged to both inputs.
+- **Multiplication:** the local derivative with respect to one input is the other input.
+
+For example, at `x1w1 = x1*w1`:
 
 ```text
-do/dw1 = do/d(x1*w1) * x1
-       ≈ 0.559055 * 2
-       ≈ 1.118110
-
-do/dx1 = do/d(x1*w1) * w1
-       ≈ 0.559055 * -3
-       ≈ -1.677166
+w1.grad = x1w1.grad * x1.data ≈ 0.559055 *  2 =  1.118110
+x1.grad = x1w1.grad * w1.data ≈ 0.559055 * -3 = -1.677166
 ```
 
-The resulting input and parameter gradients are:
+`w2.grad` is zero because `x2` is zero: changing that weight alone has no effect on this output.
 
-| Value | Gradient of output |
-| --- | ---: |
-| x1 | -1.677166 |
-| x2 | 0.559055 |
-| w1 | 1.118110 |
-| w2 | 0.000000 |
-| b | 0.559055 |
+## What a gradient means
 
-`w2` has zero gradient because its input `x2` is zero. Changing that weight alone has no effect on this neuron's output for this example.
+With other independent inputs held fixed, `change in output ≈ v.grad * small change in v`. A positive gradient means increasing the value raises the output locally; a negative gradient means decreasing the value raises it.
 
-## What the gradient tells me
+Training usually aims to **minimize a loss**, so we calculate gradients of that loss and subtract a small multiple of each parameter's gradient: gradient descent.
 
-For a small change `delta` to a value `v`, with other independent inputs held fixed:
-
-```text
-change in output ≈ v.grad * delta
-```
-
-A positive gradient means increasing the value increases the output locally. A negative gradient means decreasing the value increases the output locally. Moving the inputs or parameters a small step in the gradient direction is **gradient ascent** on the output.
-
-Training usually has a different objective: minimize a loss that measures prediction error. Then we calculate gradients of that loss and subtract a small multiple of each parameter's gradient (**gradient descent**).
-
-## Scope of this exercise
-
-This is one forward pass and one manual backward pass. It has no automatic `.backward()` method, training loop, or loss function yet. `draw_dot` only visualizes the graph; it does not calculate derivatives.
-
-The direct gradient assignments work for this example because each value has just one path to the output. If a value is reused along multiple paths, its gradient contributions must be added together (`+=`). That is an important next step toward an automatic backpropagation engine.
+This exercise has one manual backward pass, with no automatic `.backward()`, loss, or training loop. If a value is reused along multiple paths to the output, its gradient contributions must be added together (`+=`).
