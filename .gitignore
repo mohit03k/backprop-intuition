@@ -1,0 +1,28 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# Generated Graphviz output
+neuron_graph
+neuron_graph.svg
+
+# Local environment variables and credentials
+.env
+.env.*
+!.env.example
+.aws/
+
+# Local agent settings
+.agents/
+.codex/
+
+# Operating system files
+.DS_Store
+Thumbs.db

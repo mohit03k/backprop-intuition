@@ -1,0 +1,3 @@
+# Optional: only needed for python3 backprop.py --graph.
+# The Graphviz system application (dot) must also be installed.
+graphviz>=0.20
