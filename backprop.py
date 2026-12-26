@@ -6,6 +6,7 @@ import math
 class Value:
     def __init__(self, data, _children=(), _op="", label=""):
         self.data = data
+        self._backward = lambda: None
         self.grad = 0.0  # initially 0; later, derivative of final output with respect to this value/weight
         self._prev = set(_children)
         self._op = _op
@@ -14,19 +15,101 @@ class Value:
     def __repr__(self):  # function for pretty printing to actually see the value
         return f"Value(data={self.data})"
 
+    def __radd__(self, other):  # other + self
+        return self + other
+
     def __add__(self, other):
+        # Before this, operations only worked between two Values.
+        # To support Value + 1, wrap other in Value if needed.
+        other = other if isinstance(other, Value) else Value(other)
         out = Value(self.data + other.data, (self, other), "+")
+
+        def _backward():
+            # Add contributions: a reused value can receive gradients along multiple paths.
+            self.grad += 1.0 * out.grad
+            other.grad += 1.0 * out.grad
+
+        out._backward = _backward
         return out
 
+    def __pow__(self, other):
+        assert isinstance(other, (int, float)), "only supporting int/float powers"
+        out = Value(self.data**other, (self,), f"**{other}")
+
+        def _backward():
+            # Power rule; x**0 is constant, so avoid evaluating 0**-1 at x = 0.
+            if other != 0:
+                self.grad += other * self.data**(other - 1) * out.grad
+
+        out._backward = _backward
+        return out
+
+    def __truediv__(self, other):
+        # Reuse multiplication and power instead of writing a division backward function.
+        return self * other**-1  # equivalent to self / other
+
+    def __neg__(self):  # -self
+        # Return a new Value with negated data; leave the original unchanged.
+        return self * -1
+
+    def __sub__(self, other):  # self - other
+        # If other is a Value, -other calls its __neg__ method.
+        return self + (-other)
+
+    def __rmul__(self, other):  # 2 * Value
+        # With Value on the right, redirect to Value * 2 to call __mul__.
+        return self * other
+
     def __mul__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
         out = Value(self.data * other.data, (self, other), "*")
+
+        def _backward():  # multiplication case
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+
+        out._backward = _backward
         return out
 
     def tanh(self):
-        # This formula works for this example; math.tanh(self.data) avoids overflow for large inputs.
-        x = (math.exp(2 * self.data) - 1) / (math.exp(2 * self.data) + 1)
+        # Equivalent to (exp(2*x) - 1) / (exp(2*x) + 1), without overflow for large inputs.
+        x = math.tanh(self.data)
         out = Value(x, (self,), "tanh")
+
+        def _backward():
+            self.grad += (1 - x**2) * out.grad
+
+        out._backward = _backward
         return out
+
+    def exp(self):
+        # Helper for e**x; its derivative is also e**x.
+        out = Value(math.exp(self.data), (self,), "exp")
+
+        def _backward():
+            self.grad += out.data * out.grad
+
+        out._backward = _backward
+        return out
+
+    def backward(self):
+        topo = []
+        visited = set()  # visit each node once, even if it is reused
+
+        def build_topo(v):
+            if v not in visited:
+                visited.add(v)
+                for child in v._prev:
+                    build_topo(child)
+                # Append after its inputs: this orders nodes from input to output.
+                topo.append(v)
+
+        build_topo(self)
+        self.grad = 1.0  # derivative of the output with respect to itself
+        # Reverse that order to propagate gradients from output to inputs.
+        # Existing gradients are not cleared; use a fresh graph or reset all grads before rerunning.
+        for node in reversed(topo):
+            node._backward()
 
 
 def trace(root):
@@ -61,7 +144,7 @@ def draw_dot(root):
         )
         if n._op:
             # if this value is a result of some operation, create an op node for it
-            operation_name = {"+": "add", "*": "multiply", "tanh": "tanh"}[n._op]
+            operation_name = {"+": "add", "*": "multiply"}.get(n._op, n._op)
             dot.node(name=uid + n._op, label=operation_name, shape="circle")
             # and connect this node to its output value
             dot.edge(uid + n._op, uid)
@@ -73,7 +156,7 @@ def draw_dot(root):
     return dot
 
 
-def neuron_example():
+def neuron_example(auto=False):
     # a = Value(2.0)
     # b = Value(4.0)
     # d = a + b  # so it's like a.__add__(b)
@@ -104,6 +187,10 @@ def neuron_example():
     o.label = "o"
     # pass through an activation function to introduce a curve instead of a straight line
     # currently using tanh
+
+    if auto:
+        o.backward()
+        return o
 
     # now calculate the gradient: derivative of final output o with respect to
     # previous values or weights, so do/dn, do/d(x1w1x2w2), and so on
@@ -140,13 +227,16 @@ def neuron_example():
 def main():
     # In a notebook, draw_dot(o) displays inline. A script needs to print or save output.
     parser = argparse.ArgumentParser(
-        description="One neuron with manual backpropagation."
+        description="One neuron with manual or automatic backpropagation."
     )
     parser.add_argument(
         "--graph", action="store_true", help="also save neuron_graph.svg using Graphviz"
     )
+    parser.add_argument(
+        "--auto", action="store_true", help="calculate gradients using Value.backward()"
+    )
     args = parser.parse_args()
-    o = neuron_example()
+    o = neuron_example(auto=args.auto)
 
     nodes, _ = trace(o)
     print("Single neuron: o = tanh(x1*w1 + x2*w2 + b)\n")

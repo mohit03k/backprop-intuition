@@ -1,6 +1,6 @@
 # Learning backpropagation, one neuron at a time
 
-A learning exercise inspired by Andrej Karpathy's *micrograd* lesson. I started in Colab to build intuition for gradients and the chain rule. This script keeps the calculations and comments, with backpropagation worked out by hand.
+A learning exercise inspired by Andrej Karpathy's *micrograd* lesson. I started in Colab to build intuition for gradients and the chain rule. The script keeps the manual calculations and comments, and now also supports automatic backpropagation.
 
 ## Run it
 
@@ -9,6 +9,8 @@ With Python 3, no dependencies are needed to print the values and gradients:
 ```bash
 python3 backprop.py
 ```
+
+To calculate the same gradients automatically, run `python3 backprop.py --auto`.
 
 To also save `neuron_graph.svg`, install the Graphviz system application (`dot`) and run:
 
@@ -87,4 +89,21 @@ With other independent inputs held fixed, `change in output ≈ v.grad * small c
 
 Training usually aims to **minimize a loss**, so we calculate gradients of that loss and subtract a small multiple of each parameter's gradient: gradient descent.
 
-This exercise has one manual backward pass, with no automatic `.backward()`, loss, or training loop. If a value is reused along multiple paths to the output, its gradient contributions must be added together (`+=`).
+## Automatic backpropagation and helpers
+
+Each operation now attaches a `_backward` function containing its local derivative. Calling `.backward()` visits the graph in reverse topological order, so a node receives contributions from all its uses before passing gradients to its inputs. Contributions are added with `+=` to handle reused values.
+
+`Value` supports addition and multiplication with numbers on either side, numeric powers, negation, subtraction, division, `tanh()`, and `exp()`. Subtraction and division reuse addition, multiplication, and powers:
+
+```python
+from backprop import Value
+
+x = Value(2.0)
+y = (3 * x + 1) / (x**2)
+y.backward()
+print(y.data, x.grad)  # 1.75, -1.0
+```
+
+Division and subtraction expect a `Value` on the left. Powers accept an `int` or `float` exponent. Gradients are not cleared automatically: use a fresh graph or reset every node's gradient before another backward pass. There is no loss or training loop yet.
+
+Run the checks with `python3 -m unittest`.
