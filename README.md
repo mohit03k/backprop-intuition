@@ -105,6 +105,8 @@ Every neuron uses `tanh`, including the output neurons. A layer with one neuron 
 
 ## Training the network
 
+This example is a binary classifier with class labels `-1` and `1`. The final `tanh` bounds its output between -1 and 1; inputs do not have to be in that range.
+
 Run `python3 backprop.py --train` for the three-example data set in `training_example()`, with targets `[1.0, -1.0, 1.0]`. It trains `MLP(3, [4, 4, 1])` for 20 iterations:
 
 1. Run a forward pass for each example and sum `(prediction - target)**2`.
