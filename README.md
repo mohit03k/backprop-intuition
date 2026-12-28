@@ -36,28 +36,9 @@ o = tanh(n) ≈ 0.664037
 
 ## Final computation graph
 
-Each box shows the value and its gradient after backpropagation, rounded to four decimal places. Arrows follow the forward calculation; gradients are calculated backward.
+This is a static Graphviz image with a white background, arranged top to bottom. Each box shows the value and its gradient after backpropagation, rounded to four decimal places. Arrows follow the forward calculation; gradients are calculated backward.
 
-```mermaid
-flowchart LR
-    x1["x1<br/>data 2.0000<br/>grad -1.6772"] --> mul1(("multiply"))
-    w1["w1<br/>data -3.0000<br/>grad 1.1181"] --> mul1
-    mul1 --> x1w1["x1w1<br/>data -6.0000<br/>grad 0.5591"]
-
-    x2["x2<br/>data 0.0000<br/>grad 0.5591"] --> mul2(("multiply"))
-    w2["w2<br/>data 1.0000<br/>grad 0.0000"] --> mul2
-    mul2 --> x2w2["x2w2<br/>data 0.0000<br/>grad 0.5591"]
-
-    x1w1 --> add1(("add"))
-    x2w2 --> add1
-    add1 --> weighted_sum["x1w1x2w2<br/>data -6.0000<br/>grad 0.5591"]
-
-    weighted_sum --> add2(("add"))
-    b["b<br/>data 6.8000<br/>grad 0.5591"] --> add2
-    add2 --> n["n<br/>data 0.8000<br/>grad 0.5591"]
-    n --> activation(("tanh"))
-    activation --> o["o<br/>data 0.6640<br/>grad 1.0000"]
-```
+![Neuron computation graph with values and gradients on a white background](docs/neuron_graph.png)
 
 ## How the backward pass works
 
@@ -104,6 +85,32 @@ y.backward()
 print(y.data, x.grad)  # 1.75, -1.0
 ```
 
-Division and subtraction expect a `Value` on the left. Powers accept an `int` or `float` exponent. Gradients are not cleared automatically: use a fresh graph or reset every node's gradient before another backward pass. There is no loss or training loop yet.
+Division and subtraction expect a `Value` on the left. Powers accept an `int` or `float` exponent. Gradients are not cleared automatically: use a fresh graph or reset every node's gradient before another backward pass.
+
+## Building a network
+
+`Neuron` computes `tanh(Σ(w*x) + b)`. `Layer` groups neurons, and `MLP` connects layers. Weights and biases start randomly between -1 and 1; `parameters()` returns them as a flat list of `Value` objects.
+
+```python
+from backprop import MLP
+
+network = MLP(3, [4, 4, 1])  # 3 inputs, two layers of 4 neurons, then 1 output neuron
+output = network([2.0, 3.0, -1.0])
+output.backward()
+print(output.data)
+print([p.grad for p in network.parameters()])
+```
+
+Every neuron uses `tanh`, including the output neurons. A layer with one neuron returns a single `Value`; otherwise it returns a list. Single-neuron hidden layers also work: `MLP` wraps their output in a list before passing it onward.
+
+## Training the network
+
+Run `python3 backprop.py --train` for the three-example data set in `training_example()`, with targets `[1.0, -1.0, 1.0]`. It trains `MLP(3, [4, 4, 1])` for 20 iterations:
+
+1. Run a forward pass for each example and sum `(prediction - target)**2`.
+2. Clear parameter gradients, then call `lossum.backward()`.
+3. Update each weight and bias with `p.data += -0.5 * p.grad`.
+
+The loss is **sum of squared errors**; mean squared error would divide by the number of examples. Each iteration builds a fresh graph, so only the reused parameters need their gradients cleared. The printed loss is from before that iteration's update. Random initialization changes the results between runs, and a learning rate of `0.5` can overshoot. This example expects a single output neuron.
 
 Run the checks with `python3 -m unittest`.

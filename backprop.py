@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import argparse
 import math
+import random
 
 
 class Value:
@@ -112,6 +113,72 @@ class Value:
             node._backward()
 
 
+class Neuron:
+    def __init__(self, nin):  # number of inputs
+        # Generates a random floating point number between -1 and 1; one weight for each input.
+        self.w = [Value(random.uniform(-1, 1)) for _ in range(nin)]
+        self.b = Value(random.uniform(-1, 1))  # bias for this neuron
+
+    def __call__(self, x):  # x is an array of inputs
+        # Σ(w * x) + b
+        s = Value(0.0)
+        # zip creates pairs: each weight with its input at the equivalent index.
+        # Equivalent shorter code: s = sum((wi * xi for wi, xi in zip(self.w, x)), self.b)
+        for wi, xi in zip(self.w, x):
+            s += wi * xi
+        s += self.b
+
+        # call activation function
+        out = s.tanh()
+        return out
+
+    def parameters(self):
+        return self.w + [self.b]  # all weights and bias associated with this single neuron
+
+
+class Layer:  # each layer can have multiple neurons, e.g. 4, stacked on top of each other
+    def __init__(self, nin, nout):  # number of inputs to this layer and number of output neurons
+        # For every neuron, generate a weight for each input.
+        # So 4 neurons and 3 inputs means 12 weights total and 4 biases.
+        self.neurons = [Neuron(nin) for _ in range(nout)]  # each with its own bias and nin weights
+
+    def __call__(self, x):
+        outs = []
+        for n in self.neurons:  # call each neuron with inputs and perform the operation
+            outs.append(n(x))  # outs contains the result of each neuron's operation
+        # If the length of outs is one, that means the layer has only one neuron.
+        # Return its Value without an array, so a final output can call backward() directly.
+        return outs[0] if len(outs) == 1 else outs
+
+    def parameters(self):  # all parameters (weights + biases) of this layer in a single array
+        params = []
+        for n in self.neurons:  # for every neuron, get its params and append them all in one array
+            params.extend(n.parameters())
+        return params
+        # or short equivalent code:
+        # return [p for n in self.neurons for p in n.parameters()]
+
+
+class MLP:  # an MLP is essentially multiple layers stacked horizontally
+    def __init__(self, nin, nouts):  # nouts is an array giving the number of neurons in each layer
+        a = [nin] + nouts
+        self.layers = [Layer(a[i], a[i + 1]) for i in range(len(nouts))]
+
+    def __call__(self, x):
+        for n in self.layers:
+            # A single-neuron layer returns a Value; the next layer needs an array of inputs.
+            if isinstance(x, Value):
+                x = [x]
+            x = n(x)  # pass each layer's output to the next; return only the last layer's output
+        return x
+
+    def parameters(self):
+        params = []
+        for layer in self.layers:
+            params.extend(layer.parameters())
+        return params
+
+
 def trace(root):
     # builds a set of all nodes and edges in a graph
     nodes, edges = set(), set()
@@ -131,7 +198,14 @@ def draw_dot(root):
     # Imported here so running without --graph does not need Graphviz.
     from graphviz import Digraph
 
-    dot = Digraph(format="svg", graph_attr={"rankdir": "LR"})  # LR = left to right
+    # TB = top to bottom, so the graph fits without scrolling sideways.
+    dot = Digraph(
+        format="svg",
+        graph_attr={"rankdir": "TB", "bgcolor": "white", "dpi": "144"},
+        node_attr={"fontname": "Helvetica", "fontsize": "12", "fontcolor": "black",
+                   "color": "black", "style": "filled", "fillcolor": "white"},
+        edge_attr={"color": "black"},
+    )
 
     nodes, edges = trace(root)
     for n in nodes:
@@ -224,10 +298,52 @@ def neuron_example(auto=False):
     return o
 
 
+def training_example():
+    d = [[2.0, 3.0, -1.0],  # data set
+         [1.0, -1.0, 0.0],
+         [0.5, 1.0, 1.0]]
+
+    e = [1.0, -1.0, 1.0]  # for the first array we want 1.0, the second -1.0, and the third 1.0
+
+    # An MLP which takes 3 inputs, then two 4-neuron layers and one final output neuron.
+    mlp = MLP(3, [4, 4, 1])
+
+    for k in range(20):
+        # FORWARD pass: a fresh computation graph on every iteration
+        pred = [mlp(i) for i in d]
+
+        # CALC LOSS using (output - expected)**2, summed over all examples.
+        # This is sum of squared errors; divide by len(e) for mean squared error.
+        lossum = 0
+        for out, target in zip(pred, e):
+            # **2 makes each error nonnegative and penalizes larger errors more.
+            # This expects one final output neuron; multiple outputs are skipped for now.
+            lossum += (out - target)**2
+        # Low loss means that predictions are matching targets.
+
+        # BACKWARD pass: lossum is a Value, so we can backpropagate through the whole sum.
+        # Zero the parameter grads before backward, since our method accumulates gradients.
+        # Old gradients would affect the next update's direction and step size.
+        # Only parameters are reused here; intermediate nodes are fresh each iteration.
+        for p in mlp.parameters():
+            p.grad = 0.0
+        lossum.backward()
+
+        # UPDATE params: weights and biases
+        for p in mlp.parameters():
+            # 0.5 is the learning rate: step opposite the gradient to reduce loss locally.
+            # A large learning rate can overshoot; loss need not decrease on every step.
+            p.data += -0.5 * p.grad
+
+        print(k, lossum.data)  # loss from the forward pass, before this iteration's update
+
+    return mlp
+
+
 def main():
     # In a notebook, draw_dot(o) displays inline. A script needs to print or save output.
     parser = argparse.ArgumentParser(
-        description="One neuron with manual or automatic backpropagation."
+        description="Manual or automatic backpropagation, and a small MLP training example."
     )
     parser.add_argument(
         "--graph", action="store_true", help="also save neuron_graph.svg using Graphviz"
@@ -235,7 +351,13 @@ def main():
     parser.add_argument(
         "--auto", action="store_true", help="calculate gradients using Value.backward()"
     )
+    parser.add_argument(
+        "--train", action="store_true", help="train a small MLP for 20 iterations"
+    )
     args = parser.parse_args()
+    if args.train:
+        training_example()
+        return
     o = neuron_example(auto=args.auto)
 
     nodes, _ = trace(o)
